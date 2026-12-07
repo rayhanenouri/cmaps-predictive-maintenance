@@ -44,3 +44,5 @@ Thumbs.db
 !docs/*.png
 !docs/*.jpg
 results/*.png
+_site/
+results/
