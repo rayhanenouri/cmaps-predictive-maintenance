@@ -1,76 +1,78 @@
-# ENGINE HEALTH MONITOR
+# TurboPHM: turbofan engine remaining useful life
 
-### Turbofan Remaining Useful Life Prediction | NASA C-MAPSS FD001
+**Predicts how many cycles each engine has left before failure from 21 sensors (NASA C-MAPSS FD001), and flags engines with abnormal sensor patterns.**
 
-![Python](https://img.shields.io/badge/Python-3.12-blue)
-![XGBoost](https://img.shields.io/badge/XGBoost-2.0-orange)
-![Streamlit](https://img.shields.io/badge/Streamlit-1.x-red)
-![Dataset](https://img.shields.io/badge/Dataset-NASA_CMAPSS-green)
+![CI](https://github.com/rayhanenouri/cmaps-predictive-maintenance/actions/workflows/ci.yml/badge.svg)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 
-**Live Demo:** [cmaps-predictive-maintenance app](https://cmaps-predictive-maintenance.onrender.com/)
+**[Fleet report](https://rayhanenouri.github.io/cmaps-predictive-maintenance/)**: metrics, baselines and all 100 test engines ranked by urgency, rebuilt from the code on every merge · [Interactive dashboard](https://cmaps-predictive-maintenance.onrender.com/) (free host, can take about a minute to wake up)
 
 ## Motivation
 
 During my aviation maintenance internship at Tunisair Technics, I worked alongside senior engineers on Airbus A320 and A330 systems. In the engine workshop, I observed CFM56 turbofan engines ; the same engine family modeled in this dataset, during overhaul procedures. What struck me was how much maintenance scheduling still relied on fixed intervals rather than actual engine condition. This project is my attempt to understand and implement the data-driven alternative: predicting when an engine actually needs attention, not when the calendar says so.
 
-## Technical Overview
-
-This system implements a supervised regression model for turbofan engine remaining useful life (RUL) prediction using NASA CMAPSS Jet Engine Simulated Data. The model processes 21-channel sensor time-series data through variance-based feature selection, temporal aggregation via rolling statistics, and normalization to produce 55 engineered features per observation. An XGBoost regressor trained on 100 run-to-failure engine trajectories predicts RUL with 18.90 cycle RMSE on held-out test engines. Complementing the RUL forecasting, an Isolation Forest detector provides unsupervised anomaly identification with 73% precision and 62% recall on near-failure engines. A Streamlit-based monitoring interface provides real-time health status visualization, sensor trend analysis, degradation trajectory plotting, and fleet-wide status overview with sortable metrics.
-
-## Model Performance
-
-| Metric | Value |
-|--------|-------|
-| RMSE | 18.90 cycles |
-| R² Score | 0.78 |
-| Within ±10 cycles | 55% |
-| Within ±20 cycles | 77% |
-| Training samples | 20,631 |
-| Test engines | 100 |
-| Feature count | 55 |
-
-## Anomaly Detection
-
-In addition to supervised RUL regression, the system incorporates unsupervised anomaly detection via Isolation Forest to identify engines exhibiting unusual sensor degradation patterns. This dual approach provides complementary failure indicators: the RUL model forecasts time-to-failure under nominal degradation trajectories, while the anomaly detector flags deviations from expected sensor behavior that may indicate accelerated wear, instrumentation faults, or off-nominal operating conditions not captured in the training distribution.
-
-The Isolation Forest model (contamination parameter 0.1, 100 estimators) was trained on the same 55-feature representations and evaluated against a binary classification task: engines with actual RUL under 20 cycles labeled as failing-soon. Performance on held-out test engines yielded 62% recall and 73% precision, indicating the model successfully identifies a majority of near-failure cases while maintaining acceptable false positive rate for operational deployment.
-
-| Metric | Value |
-|--------|-------|
-| Precision | 73% |
-| Recall | 62% |
-| F1 Score | 0.67 |
-| Decision Threshold | RUL < 20 cycles |
-| Contamination | 10% |
-
 ## Results
 
-![Predicted vs Actual RUL](docs/predicted_vs_actual.png)
+Evaluated on the 100 held-out test engines (last recorded cycle of each) against NASA's ground-truth RUL.
 
-![Degradation Curves](docs/degradation_curves.png)
+| Model | RMSE (cycles) | R² |
+|---|---|---|
+| Mean predictor (naive) | 41.94 | -0.10 |
+| Linear regression, same 55 features | 20.50 | 0.74 |
+| **XGBoost** | **18.90** | **0.78** |
 
-## Methodology
+55% of XGBoost predictions are within ±10 cycles and 77% within ±20. Linear regression on the same features is close: most of the signal comes from the feature engineering, and XGBoost adds 7.8% lower RMSE.
 
-### Data Engineering
+![Predicted vs actual RUL](docs/predicted_vs_actual.png)
 
-NASA CMAPSS Jet Engine Simulated Data (FD001 dataset), 100 engines instrumented with 21 sensors across full degradation lifecycle. RUL computed as max_cycle - current_cycle, capped at 125 cycles (piece-wise RUL normalization, standard practice in prognostics literature).
+### Anomaly detection (Isolation Forest)
 
-### Feature Engineering
+Unsupervised (contamination 10%, 100 trees), trained without RUL labels. An engine is flagged when its last cycle is anomalous, and evaluated against engines that truly fail soon:
 
-Variance analysis removed 13 constant sensors. 11 informative sensors retained. Rolling statistics (mean and std, windows 5 and 10 cycles) computed per engine unit to capture temporal degradation patterns. MinMaxScaler fitted on training data only, no data leakage.
+| "Failing soon" means | Engines | Flagged | Correct | Precision | Recall |
+|---|---|---|---|---|---|
+| RUL < 20 cycles | 13 | 11 | 8 | 73% | 62% |
+| RUL < 30 cycles | 25 | 11 | 11 | 100% | 44% |
 
+## Method
 
-### Model
+1. **Data:** FD001, 100 run-to-failure training engines (20,631 cycles), one operating condition, one fault mode (HPC degradation). Each row has 3 operating settings and 21 sensors.
+2. **Labels:** RUL = last cycle − current cycle, capped at 125 cycles (piece-wise RUL, standard in the prognostics literature: early in life there is no degradation signal to learn from).
+3. **Features:** the 13 columns with near-zero variance (3 operating settings, 10 sensors) are dropped, leaving 11 sensors. Per engine, rolling mean and standard deviation over 5 and 10 cycles are added: 55 features. MinMaxScaler is fitted on the training set only.
+4. **Model:** XGBoost regressor, 300 trees, depth 6, learning rate 0.05, subsample 0.8. Hyperparameters were set once and not tuned on the test set.
+5. **Monitoring:** Streamlit dashboard with per-engine status (critical under 20 predicted cycles, monitor 20 to 50, healthy above), sensor trends and degradation trajectory.
 
-XGBoost Regressor. 300 estimators, max_depth 6, learning_rate 0.05. Trained on 20,631 samples. Evaluated on 100 held-out engines against NASA-provided ground truth RUL values.
+![Degradation curves](docs/degradation_curves.png)
 
-### Monitoring Interface
+## Reproduce
 
-Streamlit dashboard with real-time engine health status, sensor trend analysis, degradation trajectory, and fleet overview table - sortable by remaining useful life.
+```bash
+git clone https://github.com/rayhanenouri/cmaps-predictive-maintenance.git && cd cmaps-predictive-maintenance
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
 
-## Industry Context
+python -m src.model                  # train, prints RMSE and R²
+python -m src.evaluate               # error bands and plots in results/
+python -m src.baseline               # mean predictor and linear regression baselines
+python -m src.anomaly_detection      # Isolation Forest at both thresholds
+python -m report.build_report        # the static fleet report in _site/
+streamlit run app.py                 # dashboard
+pytest                               # data tests, plus retraining checks of the numbers above
+```
 
-This project implements the same fundamental approach used in production systems like AVIATAR by Lufthansa Technik, which serves 120+ customers and 11,000+ aircraft with predictive health analytics. While AVIATAR operates at fleet scale with live telemetry integration, this research implementation demonstrates the core methodology: sensor-based degradation modeling and RUL forecasting using supervised learning on run-to-failure data. The techniques applied here - temporal feature engineering, tree-based regression, and condition-based monitoring - are directly transferable to operational MRO decision support systems.
+The NASA data files are included in `data/` (public domain), so every number can be reproduced from a clone. CI retrains the model and fails if the reported RMSE, R² or error bands change.
+
+## Limitations
+
+- FD001 only: one operating condition and one fault mode. FD002 to FD004 (six conditions, two fault modes) are harder and not covered.
+- Simulated data and 100 test engines: another subset or split would move the numbers.
+- Published deep-learning models (CNN, LSTM) report lower RMSE on FD001; this project is a feature-engineering + gradient-boosting approach.
+- Anomaly detection rests on few positive engines (13 at the 20-cycle threshold), so precision and recall shift a lot with the threshold.
+
+## Industry context
+
+Airlines and MRO providers run condition-based maintenance on fleet telemetry. This project reproduces the core of that approach on public data: sensor-based degradation modelling and RUL forecasting from run-to-failure trajectories.
 
 ## Project Management
 
@@ -80,49 +82,29 @@ I planned the work with GitHub milestones, then moved the backlog to Jira (6 epi
 
 ![Confluence documentation](docs/confluence_workflow.png)
 
-## Repository Structure
+## Repository structure
 
 ```
-cmaps-predictive-maintenance/
-├── src/
-│   ├── data_loader.py           # Dataset loading and RUL computation
-│   ├── feature_engineering.py   # Sensor selection and rolling features
-│   ├── model.py                 # XGBoost training and evaluation
-│   ├── evaluate.py              # Performance metrics and visualizations
-│   └── anomaly_detection.py     # Isolation Forest anomaly detection
-├── app.py                       # Streamlit monitoring dashboard
-├── data/                        # NASA C-MAPS FD001 files (not tracked)
-├── models/                      # Trained model artifacts (not tracked)
-├── results/                     # Evaluation plots
-└── requirements.txt
-```
-
-## Setup
-
-```bash
-git clone https://github.com/rayhanenouri/cmaps-predictive-maintenance
-cd cmaps-predictive-maintenance
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# Add NASA C-MAPS FD001 files to data/
-# train_FD001.txt, test_FD001.txt, RUL_FD001.txt
-
-python src/model.py      # Train model
-streamlit run app.py     # Launch dashboard
+src/
+  data_loader.py           load FD001, compute capped RUL labels
+  feature_engineering.py   variance filter, rolling features, scaling
+  model.py                 XGBoost training
+  evaluate.py              metrics and plots
+  baseline.py              mean predictor and linear regression baselines
+  anomaly_detection.py     Isolation Forest
+report/build_report.py     static fleet report (GitHub Pages)
+app.py                     Streamlit dashboard
+tests/                     pytest suite (runs in CI)
+notebooks/                 exploration notebook
+data/                      NASA C-MAPSS FD001 files
+models/                    trained artifacts used by the dashboard
+docs/                      figures for this README
 ```
 
 ## Dataset
 
-NASA Commercial Modular Aero-Propulsion System Simulation (C-MAPS). FD001 subset: single operating condition, HPC degradation mode. Source: NASA Prognostics Data Repository.
+A. Saxena and K. Goebel, "Turbofan Engine Degradation Simulation Data Set", NASA Prognostics Data Repository, NASA Ames Research Center.
 
 ## Author
 
-**Rayhane Nouri**  
-Electrical Engineering Student, National Higher Engineering School of Tunis (ENSIT), Tunisia  
-[LinkedIn](https://www.linkedin.com/in/rayhane-nouri-es-engineer/) · [GitHub](https://github.com/rayhanenouri)
-
----
-
-*This project was developed as part of an engineering internship exploration into data-driven predictive maintenance for aerospace applications.*
+**Rayhane Nouri**, engineering student, ENSIT Tunisia · [GitHub](https://github.com/rayhanenouri) · [LinkedIn](https://www.linkedin.com/in/rayhane-nouri-engineer/)
