@@ -1,0 +1,7 @@
+-r requirements.txt
+pytest==9.1.1
+black==26.12.0
+isort==9.0.2
+# notebooks/exploration.ipynb
+seaborn==0.13.2
+nbconvert==7.17.1
