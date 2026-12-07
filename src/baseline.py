@@ -6,21 +6,23 @@ Run from the repo root:  python -m src.baseline
 """
 
 import pickle
-import numpy as np
 from pathlib import Path
+
+import numpy as np
 from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_squared_error, r2_score
-from src.feature_engineering import prepare_features
+
 from src.data_loader import load_data
+from src.feature_engineering import prepare_features
 
 
 def last_cycle_predictions(all_predictions, test_df):
     """Keep only the prediction at the last cycle of each test engine."""
     predictions = []
     current_idx = 0
-    for unit_id in sorted(test_df['unit_id'].unique()):
-        count = (test_df['unit_id'] == unit_id).sum()
+    for unit_id in sorted(test_df["unit_id"].unique()):
+        count = (test_df["unit_id"] == unit_id).sum()
         predictions.append(all_predictions[current_idx + count - 1])
         current_idx += count
     return np.array(predictions)
@@ -35,7 +37,7 @@ def evaluate(name, model, X_test, test_df, test_rul):
     return rmse
 
 
-def run_baselines(data_path='data/'):
+def run_baselines(data_path="data/"):
     X_train, y_train, X_test, test_rul, _, _ = prepare_features(data_path)
     _, test_df, _ = load_data(data_path)
     test_rul = np.ravel(np.asarray(test_rul))
@@ -43,7 +45,7 @@ def run_baselines(data_path='data/'):
     print("\nbaseline comparison (100 test engines)\n")
 
     # 1. naive baseline: always predicts the average training RUL
-    dummy = DummyRegressor(strategy='mean').fit(X_train, y_train)
+    dummy = DummyRegressor(strategy="mean").fit(X_train, y_train)
     rmse_dummy = evaluate("Mean predictor (naive)", dummy, X_test, test_df, test_rul)
 
     # 2. simple ML baseline: linear regression on the same 55 features
@@ -51,7 +53,7 @@ def run_baselines(data_path='data/'):
     rmse_linear = evaluate("Linear regression", linear, X_test, test_df, test_rul)
 
     # 3. your trained XGBoost model (run src/model.py first)
-    with open(Path('models') / 'xgboost_model.pkl', 'rb') as f:
+    with open(Path("models") / "xgboost_model.pkl", "rb") as f:
         xgb = pickle.load(f)
     rmse_xgb = evaluate("XGBoost (final model)", xgb, X_test, test_df, test_rul)
 
@@ -61,4 +63,4 @@ def run_baselines(data_path='data/'):
 
 
 if __name__ == "__main__":
-    run_baselines('data/')
+    run_baselines("data/")
